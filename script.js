@@ -1,3 +1,7 @@
+(() => {
+  if (window.__notimaxStarted) return;
+  window.__notimaxStarted = true;
+
 const supabase = window.supabase.createClient(
   'https://nhexywstgnfpzkwsoals.supabase.co',
   'sb_publishable_iQa_YEDVwFqMleC5hzr9DQ_jBW5e5v9'
@@ -309,3 +313,4 @@ supabase.auth.getSession().then(({ data }) => {
   if (data.session?.user) showApp(data.session.user);
   else showAuth();
 });
+})();
