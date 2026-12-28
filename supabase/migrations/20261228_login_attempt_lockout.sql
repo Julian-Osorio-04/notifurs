@@ -1,3 +1,4 @@
+-- Almacena intentos fallidos y el bloqueo temporal asociado a cada correo.
 create table if not exists public.login_attempt_lockouts (
   email text primary key,
   failed_attempts integer not null default 0,
@@ -5,8 +6,10 @@ create table if not exists public.login_attempt_lockouts (
   updated_at timestamptz not null default now()
 );
 
+-- Impide acceso directo mediante políticas RLS; las operaciones pasan por funciones.
 alter table public.login_attempt_lockouts enable row level security;
 
+-- Consulta si un correo está bloqueado y devuelve su estado actual.
 create or replace function public.check_login_lockout(p_email text)
 returns jsonb
 language plpgsql
@@ -34,6 +37,7 @@ begin
 end;
 $$;
 
+-- Registra un intento fallido y activa el bloqueo al alcanzar el límite.
 create or replace function public.record_failed_login(p_email text)
 returns jsonb
 language plpgsql
@@ -80,6 +84,7 @@ begin
 end;
 $$;
 
+-- Elimina el registro de intentos después de un inicio de sesión exitoso.
 create or replace function public.reset_failed_logins(p_email text)
 returns void
 language sql
@@ -90,6 +95,7 @@ as $$
   where email = lower(btrim(coalesce(p_email, '')));
 $$;
 
+-- Limita la ejecución directa de las funciones a funciones del servidor.
 revoke execute on function public.check_login_lockout(text) from public, anon, authenticated;
 revoke execute on function public.record_failed_login(text) from public, anon, authenticated;
 revoke execute on function public.reset_failed_logins(text) from public, anon, authenticated;

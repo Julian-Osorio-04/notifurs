@@ -1,14 +1,17 @@
 <!doctype html>
 <html lang="es">
 <head>
+  <!-- Metadatos básicos y recursos visuales/lógicos de la página. -->
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Notimax — Notes Pack</title>
   <link rel="stylesheet" href="styles.css">
+  <!-- SDK de Supabase utilizado por el código del navegador y script principal. -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="script.js" defer></script>
 </head>
 <body>
+  <!-- Vista de inicio de sesión y creación de cuenta. -->
   <section id="authView" class="auth-shell">
     <div class="auth-art">
       <div class="paw-logo"><i class="toe a"></i><i class="toe b"></i><i class="toe c"></i></div>
@@ -34,7 +37,9 @@
     </div>
   </section>
 
+  <!-- Contenedor principal visible después de autenticar al usuario. -->
   <section id="appView" class="app hidden">
+    <!-- Barra superior con identidad, salida y créditos. -->
     <header class="topbar">
       <div class="mini-logo">●</div>
       <div class="wordmark">Notimax</div>
@@ -44,12 +49,14 @@
         <button class="ghost" id="logoutBtn">Salir</button>
       </div>
     </header>
+    <!-- Navegación alternativa que se muestra en pantallas móviles. -->
     <nav class="mobile-nav" aria-label="Navegación móvil">
       <button class="nav-btn active" data-view="notes" type="button">Notas</button>
       <button class="nav-btn" data-view="shared" type="button">Códigos</button>
       <button class="nav-btn" data-view="profile" type="button">Perfil</button>
     </nav>
     <div class="layout">
+      <!-- Navegación lateral usada en pantallas de escritorio. -->
       <aside>
         <div class="side-title">Espacio</div>
         <button class="nav-btn active" data-view="notes">Cuaderno compartido</button>
@@ -58,6 +65,7 @@
         <button class="nav-btn" data-view="profile">Perfil</button>
       </aside>
       <main>
+        <!-- Listado de notas compartidas del workspace activo. -->
         <div id="notesView">
           <div class="heading-row">
             <div>
@@ -69,6 +77,7 @@
           </div>
           <div id="notesGrid" class="notes-grid"></div>
         </div>
+        <!-- Formulario para crear o editar una nota. -->
         <div id="editorView" class="hidden">
           <div class="panel">
             <h3 id="editorTitle">Nueva nota</h3>
@@ -82,6 +91,7 @@
             </div>
           </div>
         </div>
+        <!-- Sección para mostrar y abrir códigos/nombres de workspaces compartidos. -->
         <div id="sharedView" class="hidden">
           <div class="panel">
             <h3>Notas compartidas</h3>
@@ -91,6 +101,7 @@
             <div id="openedNote" style="margin-top:20px"></div>
           </div>
         </div>
+        <!-- Ajustes de perfil, correo y eliminación de cuenta. -->
         <div id="profileView" class="hidden">
           <div class="panel">
             <h3>Tu perfil</h3>
@@ -109,8 +120,10 @@
         </div>
       </main>
     </div>
+    <!-- Acceso rápido para abrir el editor de una nota nueva. -->
     <button id="addNote" class="fab" title="Nueva nota">+</button>
   </section>
+  <!-- Contenedor reutilizado por las notificaciones temporales. -->
   <div id="toast" class="toast"></div>
 </body>
 </html>

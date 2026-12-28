@@ -1,8 +1,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+// Dominio permitido para solicitudes desde la interfaz desplegada.
 const allowedOrigin = "https://notifurs.netlify.app";
 
 Deno.serve(async (req) => {
+  // Prepara CORS y gestiona las solicitudes preflight del navegador.
   const origin = req.headers.get("Origin") || "";
   const corsHeaders = {
     "Access-Control-Allow-Origin":
@@ -23,6 +25,7 @@ Deno.serve(async (req) => {
     );
   }
 
+  // Verifica que la función tenga acceso a las variables de configuración necesarias.
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -34,6 +37,7 @@ Deno.serve(async (req) => {
     );
   }
 
+  // Normaliza las credenciales recibidas desde el cliente.
   const body = await req.json().catch(() => null);
   const email = String(body?.email || "").trim().toLowerCase();
   const password = String(body?.password || "");
@@ -45,6 +49,7 @@ Deno.serve(async (req) => {
     );
   }
 
+  // El cliente administrativo consulta y registra el bloqueo por intentos fallidos.
   const admin = createClient(supabaseUrl, serviceRoleKey);
   const { data: lockStatus, error: lockError } = await admin.rpc(
     "check_login_lockout",
@@ -74,6 +79,7 @@ Deno.serve(async (req) => {
     );
   }
 
+  // Autentica mediante el cliente público de Supabase.
   const authClient = createClient(supabaseUrl, anonKey);
   const { data, error } = await authClient.auth.signInWithPassword({
     email,
@@ -81,6 +87,7 @@ Deno.serve(async (req) => {
   });
 
   if (error) {
+    // Registra el intento fallido y comunica si produjo un bloqueo.
     const { data: failedStatus } = await admin.rpc(
       "record_failed_login",
       { p_email: email },
@@ -103,8 +110,10 @@ Deno.serve(async (req) => {
     );
   }
 
+  // Limpia el historial de intentos después de un inicio de sesión exitoso.
   await admin.rpc("reset_failed_logins", { p_email: email });
 
+  // Devuelve la sesión creada al cliente para establecerla en el navegador.
   return new Response(
     JSON.stringify({
       session: data.session,

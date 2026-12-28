@@ -1,12 +1,15 @@
 (() => {
+  // Evita iniciar el aplicativo dos veces si este archivo se carga más de una vez.
   if (window.__notimaxStarted) return;
   window.__notimaxStarted = true;
 
+// Crea el cliente público de Supabase usado por el navegador.
 const supabase = window.supabase.createClient(
   'https://nhexywstgnfpzkwsoals.supabase.co',
   'sb_publishable_iQa_YEDVwFqMleC5hzr9DQ_jBW5e5v9'
 );
 
+// Estados de navegación y edición que se mantienen mientras la página está abierta.
 let registerMode = false;
 let editingId = null;
 let activeSharedNoteId = null;
@@ -17,12 +20,14 @@ let currentProfile = null;
 let workspaceNotes = [];
 let pendingRegistrationCode = '';
 
+// Convierte texto dinámico en contenido seguro para insertar dentro de HTML.
 function escapeHTML(value = '') {
   return String(value).replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
 }
 
+// Muestra una notificación temporal en la interfaz.
 function toast(message) {
   const el = document.getElementById('toast');
   el.textContent = message;
@@ -30,6 +35,7 @@ function toast(message) {
   setTimeout(() => el.classList.remove('show'), 2200);
 }
 
+// Cambia los textos y campos visibles según el modo de acceso o registro.
 function setAuthMode(register) {
   registerMode = register;
   document.getElementById('nameField').classList.toggle('hidden', !register);
@@ -41,6 +47,7 @@ function setAuthMode(register) {
   document.getElementById('authError').textContent = '';
 }
 
+// Obtiene el perfil público asociado a un usuario autenticado.
 async function getProfile(userId) {
   const { data, error } = await supabase
     .from('profiles')
@@ -51,6 +58,7 @@ async function getProfile(userId) {
   return data;
 }
 
+// Selecciona un workspace existente o crea uno nuevo para el usuario.
 async function ensureWorkspace(userId) {
   const url = new URL(location.href);
   const requestedWorkspaceId = url.searchParams.get('workspace');
@@ -97,12 +105,14 @@ async function ensureWorkspace(userId) {
   return workspace.id;
 }
 
+// Guarda el workspace seleccionado en la URL para conservarlo al recargar.
 function setSelectedWorkspace(workspaceId) {
   const url = new URL(location.href);
   url.searchParams.set('workspace', workspaceId);
   history.replaceState({}, '', url);
 }
 
+// Consulta las notas del workspace activo y añade los nombres de sus autores.
 async function loadWorkspaceNotes() {
   if (!activeWorkspaceId) return [];
   const { data, error } = await supabase
@@ -146,6 +156,7 @@ async function loadWorkspaceNotes() {
   }));
 }
 
+// Carga el nombre del workspace activo y lo muestra en el encabezado.
 async function loadActiveWorkspaceInfo() {
   if (!activeWorkspaceId) return;
   const { data: workspace, error } = await supabase
@@ -178,6 +189,7 @@ async function loadActiveWorkspaceInfo() {
   document.getElementById('leaveInstanceBtn').classList.remove('hidden');
 }
 
+// Muestra una sección de la aplicación y actualiza los botones de navegación activos.
 function showView(name) {
   ['notes', 'editor', 'shared', 'profile'].forEach(v =>
     document.getElementById(v + 'View').classList.add('hidden')
@@ -188,6 +200,7 @@ function showView(name) {
   );
 }
 
+// Construye las tarjetas de notas agrupadas por autor.
 function renderNotes() {
   document.getElementById('noteCount').textContent =
     `${workspaceNotes.length} nota${workspaceNotes.length === 1 ? '' : 's'} compartida${workspaceNotes.length === 1 ? '' : 's'}`;
@@ -219,6 +232,7 @@ function renderNotes() {
   }).join('');
 }
 
+// Recarga la información del workspace, las notas y su representación visual.
 async function refreshNotes() {
   try {
     await loadActiveWorkspaceInfo();
@@ -230,6 +244,7 @@ async function refreshNotes() {
   }
 }
 
+// Permite actualizar manualmente las notas y deshabilita el botón mientras se procesa.
 document.getElementById('refreshNotesBtn').addEventListener('click', async () => {
   const button = document.getElementById('refreshNotesBtn');
   button.disabled = true;
@@ -238,6 +253,7 @@ document.getElementById('refreshNotesBtn').addEventListener('click', async () =>
   toast('Notas actualizadas');
 });
 
+// Configura el workspace y el perfil después de que un usuario inicia sesión.
 async function showApp(user) {
   currentSupabaseUser = user;
   try {
@@ -306,13 +322,16 @@ async function showApp(user) {
   await refreshNotes();
 }
 
+// Oculta la aplicación y muestra el formulario de autenticación.
 function showAuth() {
   document.getElementById('appView').classList.add('hidden');
   document.getElementById('authView').classList.remove('hidden');
   setAuthMode(false);
 }
 
+// Cambia entre los modos de inicio de sesión y creación de cuenta.
 document.getElementById('switchMode').addEventListener('click', () => setAuthMode(!registerMode));
+// Procesa el envío del formulario de autenticación.
 document.getElementById('authForm').onsubmit = async e => {
   e.preventDefault();
   const email = document.getElementById('email').value.trim().toLowerCase();
@@ -336,20 +355,29 @@ document.getElementById('authForm').onsubmit = async e => {
       return;
     }
     pendingRegistrationCode = name;
-    const { data, error: signUpError } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { display_name: name } }
-    });
-    if (signUpError) {
-      error.textContent = signUpError.message;
-      return;
+    const submitButton = document.getElementById('authSubmit');
+    submitButton.disabled = true;
+    try {
+      const { data, error: signUpError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { display_name: name },
+          emailRedirectTo: 'https://notifurs.netlify.app/'
+        }
+      });
+      if (signUpError) {
+        error.textContent = signUpError.message;
+        return;
+      }
+      if (!data.session) {
+        error.textContent = 'Cuenta creada. Revisa tu correo y confirma la cuenta.';
+        return;
+      }
+      await showApp(data.session.user);
+    } finally {
+      submitButton.disabled = false;
     }
-    if (!data.session) {
-      error.textContent = 'Cuenta creada. Revisa tu correo y confirma la cuenta.';
-      return;
-    }
-    await showApp(data.session.user);
   } else {
     const { data: loginResult, error: invokeError } =
       await supabase.functions.invoke('login-with-lockout', {
@@ -386,6 +414,7 @@ document.getElementById('authForm').onsubmit = async e => {
   }
 };
 
+// Cierra la sesión y limpia el workspace seleccionado en la URL.
 document.getElementById('logoutBtn').addEventListener('click', async () => {
   await supabase.auth.signOut();
   currentSupabaseUser = null;
@@ -396,11 +425,14 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   showAuth();
 });
 
+// Conecta los botones de navegación lateral y móvil con sus vistas.
 document.querySelectorAll('[data-view]').forEach(b =>
   b.addEventListener('click', () => showView(b.dataset.view))
 );
+// Abre el editor en modo de creación de una nueva nota.
 document.getElementById('addNote').addEventListener('click', () => openEditor());
 
+// Abre el editor y carga los datos si se está editando una nota existente.
 function openEditor(note) {
   editingId = note ? note.id : null;
   document.getElementById('editorTitle').textContent = note ? 'Editar nota' : 'Nueva nota';
@@ -409,9 +441,12 @@ function openEditor(note) {
   showView('editor');
 }
 
+// Expone la edición de notas a los botones generados dentro de las tarjetas.
 window.editNote = id => openEditor(workspaceNotes.find(note => note.id === id));
+// Cancela la edición y vuelve al listado de notas.
 document.getElementById('cancelEditor').addEventListener('click', () => showView('notes'));
 
+// Crea o actualiza una nota en el workspace activo.
 document.getElementById('saveNote').addEventListener('click', async () => {
   if (!currentSupabaseUser || !activeWorkspaceId) return;
   const title = document.getElementById('noteTitle').value.trim();
@@ -452,6 +487,7 @@ document.getElementById('saveNote').addEventListener('click', async () => {
   toast('Nota guardada');
 });
 
+// Elimina una nota tras pedir confirmación al usuario.
 window.deleteNote = async id => {
   if (!confirm('¿Borrar esta nota?')) return;
   const { error } = await supabase.from('notes').delete().eq('id', id);
@@ -463,6 +499,7 @@ window.deleteNote = async id => {
   toast('Nota borrada');
 };
 
+// Guarda cambios en el nombre visible del perfil.
 document.getElementById('saveProfile').addEventListener('click', async () => {
   if (!currentSupabaseUser) return;
   const name = document.getElementById('profileName').value.trim();
@@ -483,6 +520,7 @@ document.getElementById('saveProfile').addEventListener('click', async () => {
   toast('Perfil actualizado');
 });
 
+// Solicita el cambio del correo electrónico de autenticación.
 document.getElementById('saveEmail').addEventListener('click', async () => {
   if (!currentSupabaseUser) return;
   const email = document.getElementById('profileEmail').value.trim().toLowerCase();
@@ -502,6 +540,7 @@ document.getElementById('saveEmail').addEventListener('click', async () => {
   toast('Revisa tu correo: puede requerirse confirmación');
 });
 
+// Solicita la eliminación permanente de la cuenta mediante una Edge Function.
 document.getElementById('deleteAccountBtn').addEventListener('click', async () => {
   if (!currentSupabaseUser) return;
   if (!confirm('¿Eliminar permanentemente tu cuenta? Esta acción no se puede deshacer.')) return;
@@ -518,6 +557,7 @@ document.getElementById('deleteAccountBtn').addEventListener('click', async () =
   location.reload();
 });
 
+// Genera un código aleatorio de workspace; actualmente no se invoca en el flujo principal.
 function randomWorkspaceCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let value = '';
@@ -527,6 +567,7 @@ function randomWorkspaceCode() {
   return `FURRY-${value}`;
 }
 
+// Muestra el código/nombre que otros usuarios pueden usar para abrir el workspace principal.
 async function loadWorkspaceCode() {
   if (!activeWorkspaceId || !currentSupabaseUser) return;
   const output = document.getElementById('openedNote');
@@ -574,6 +615,7 @@ async function loadWorkspaceCode() {
      <div class="timer">Tu nombre/código para compartir</div></div>`;
 }
 
+// Busca un workspace por código y lo abre si existe.
 document.getElementById('openCodeBtn').addEventListener('click', async () => {
   const code = document.getElementById('shareCodeInput').value.trim().toUpperCase();
   if (code.length < 3 || code.length > 32) {
@@ -606,6 +648,7 @@ document.getElementById('openCodeBtn').addEventListener('click', async () => {
     '<p>Cuaderno compartido abierto.</p>';
 });
 
+// Retira al usuario del workspace activo y selecciona otro disponible.
 document.getElementById('leaveInstanceBtn').addEventListener('click', async () => {
   if (!activeWorkspaceId || !currentSupabaseUser) return;
   if (!confirm(`¿Salir de la instancia "${activeWorkspaceName}"?`)) return;
@@ -641,17 +684,20 @@ document.getElementById('leaveInstanceBtn').addEventListener('click', async () =
     '<p>Ya puedes ingresar el código de otra instancia.</p>';
 });
 
+// Extiende showView para cargar el código compartido al entrar en esa sección.
 const originalShowView = showView;
 showView = name => {
   originalShowView(name);
   if (name === 'shared') loadWorkspaceCode();
 };
 
+// Responde a cambios de sesión y mantiene sincronizadas las vistas de acceso y aplicación.
 supabase.auth.onAuthStateChange((_event, session) => {
   if (session?.user) showApp(session.user);
   else showAuth();
 });
 
+// Comprueba la sesión existente al cargar la página.
 supabase.auth.getSession().then(({ data }) => {
   if (data.session?.user) showApp(data.session.user);
   else showAuth();
