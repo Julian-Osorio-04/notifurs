@@ -11,6 +11,7 @@ let registerMode = false;
 let editingId = null;
 let activeSharedNoteId = null;
 let activeWorkspaceId = null;
+let activeWorkspaceName = '';
 let currentSupabaseUser = null;
 let currentProfile = null;
 let workspaceNotes = [];
@@ -144,6 +145,25 @@ async function loadWorkspaceNotes() {
   }));
 }
 
+async function loadActiveWorkspaceInfo() {
+  if (!activeWorkspaceId) return;
+  const { data, error } = await supabase
+    .from('workspaces')
+    .select('id,name')
+    .eq('id', activeWorkspaceId)
+    .maybeSingle();
+
+  if (error) {
+    console.error(error);
+    return;
+  }
+
+  activeWorkspaceName = data?.name || 'Cuaderno compartido';
+  document.getElementById('instanceTitle').textContent =
+    `Instancia de ${activeWorkspaceName}`;
+  document.getElementById('leaveInstanceBtn').classList.remove('hidden');
+}
+
 function showView(name) {
   ['notes', 'editor', 'shared', 'profile'].forEach(v =>
     document.getElementById(v + 'View').classList.add('hidden')
@@ -187,6 +207,7 @@ function renderNotes() {
 
 async function refreshNotes() {
   try {
+    await loadActiveWorkspaceInfo();
     workspaceNotes = await loadWorkspaceNotes();
     renderNotes();
   } catch (error) {
@@ -506,6 +527,41 @@ document.getElementById('openCodeBtn').addEventListener('click', async () => {
   await refreshNotes();
   document.getElementById('openedNote').innerHTML =
     '<p>Cuaderno compartido abierto.</p>';
+});
+
+document.getElementById('leaveInstanceBtn').addEventListener('click', async () => {
+  if (!activeWorkspaceId || !currentSupabaseUser) return;
+  if (!confirm(`¿Salir de la instancia "${activeWorkspaceName}"?`)) return;
+
+  const { error } = await supabase
+    .from('workspace_members')
+    .delete()
+    .eq('workspace_id', activeWorkspaceId)
+    .eq('user_id', currentSupabaseUser.id);
+
+  if (error) {
+    toast(error.message);
+    return;
+  }
+
+  const url = new URL(location.href);
+  url.searchParams.delete('workspace');
+  history.replaceState({}, '', url);
+  activeWorkspaceId = null;
+  activeWorkspaceName = '';
+
+  try {
+    activeWorkspaceId = await ensureWorkspace(currentSupabaseUser.id);
+  } catch (ensureError) {
+    toast(ensureError.message || 'No se pudo cambiar de instancia');
+    return;
+  }
+
+  await refreshNotes();
+  showView('shared');
+  document.getElementById('shareCodeInput').value = '';
+  document.getElementById('openedNote').innerHTML =
+    '<p>Ya puedes ingresar el código de otra instancia.</p>';
 });
 
 const originalShowView = showView;

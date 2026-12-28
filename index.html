@@ -43,11 +43,6 @@
         <button class="ghost" id="logoutBtn">Salir</button>
       </div>
     </header>
-    <nav class="mobile-nav" aria-label="Navegación principal">
-      <button class="nav-btn active" data-view="notes">Notas</button>
-      <button class="nav-btn" data-view="shared">Códigos</button>
-      <button class="nav-btn" data-view="profile">Perfil</button>
-    </nav>
     <div class="layout">
       <aside>
         <div class="side-title">Espacio</div>
@@ -59,7 +54,10 @@
       <main>
         <div id="notesView">
           <div class="heading-row">
-            <h2>Cuaderno compartido</h2>
+            <div>
+              <h2 id="instanceTitle">Cuaderno compartido</h2>
+              <button class="ghost" id="leaveInstanceBtn" type="button">Salir de instancia</button>
+            </div>
             <p id="noteCount"></p>
           </div>
           <div id="notesGrid" class="notes-grid"></div>
