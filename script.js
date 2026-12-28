@@ -177,6 +177,7 @@ async function showApp(user) {
   document.getElementById('appView').classList.remove('hidden');
   document.getElementById('userChip').textContent = name;
   document.getElementById('profileName').value = name;
+  document.getElementById('profileEmail').value = user.email || '';
   await refreshNotes();
 }
 
@@ -323,125 +324,40 @@ document.getElementById('saveProfile').addEventListener('click', async () => {
   toast('Perfil actualizado');
 });
 
-function randomWorkspaceCode() {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suffix = '';
-  const random = new Uint32Array(6);
-  crypto.getRandomValues(random);
-  for (const value of random) suffix += alphabet[value % alphabet.length];
-  return `FURRY-${suffix}`;
-}
-
-async function loadSharedCode() {
-  if (!activeWorkspaceId || !currentSupabaseUser) return;
-  const input = document.getElementById('shareCodeInput');
-  const opened = document.getElementById('openedNote');
-
-  const { data, error } = await supabase
-    .from('workspace_codes')
-    .select('code')
-    .eq('workspace_id', activeWorkspaceId)
-    .maybeSingle();
-
-  if (error) {
-    console.error(error);
-    opened.innerHTML = `<p style="color:#b33a35">${escapeHTML(error.message)}</p>`;
+document.getElementById('saveEmail').addEventListener('click', async () => {
+  if (!currentSupabaseUser) return;
+  const email = document.getElementById('profileEmail').value.trim().toLowerCase();
+  if (!email) {
+    toast('Escribe el correo electrónico');
     return;
   }
 
-  if (data?.code) {
-    input.value = data.code;
-  } else {
-    const code = randomWorkspaceCode();
-    const { error: insertError } = await supabase
-      .from('workspace_codes')
-      .insert({
-        workspace_id: activeWorkspaceId,
-        code,
-        updated_by: currentSupabaseUser.id
-      });
-
-    if (insertError) {
-      console.error(insertError);
-      opened.innerHTML = `<p style="color:#b33a35">${escapeHTML(insertError.message)}</p>`;
-      return;
-    }
-    input.value = code;
-  }
-
-  opened.innerHTML =
-    `<div class="code-box"><div class="code">${escapeHTML(input.value)}</div>
-     <div class="timer">Código permanente del cuaderno</div></div>`;
-}
-
-document.getElementById('saveCodeBtn').addEventListener('click', async () => {
-  if (!activeWorkspaceId || !currentSupabaseUser) return;
-  const code = document.getElementById('shareCodeInput').value.trim().toUpperCase();
-  if (!/^[A-Z0-9-]{6,32}$/.test(code)) {
-    toast('Usa 6–32 letras, números o guiones');
-    return;
-  }
-
-  const { error } = await supabase
-    .from('workspace_codes')
-    .upsert({
-      workspace_id: activeWorkspaceId,
-      code,
-      updated_by: currentSupabaseUser.id
-    });
-
+  const { data, error } = await supabase.auth.updateUser({ email });
   if (error) {
     console.error(error);
     toast(error.message);
     return;
   }
-  document.getElementById('openedNote').innerHTML =
-    `<div class="code-box"><div class="code">${escapeHTML(code)}</div>
-     <div class="timer">Código permanente actualizado</div></div>`;
-  toast('Código actualizado');
+
+  if (data.user?.email) currentSupabaseUser = data.user;
+  toast('Revisa tu correo: puede requerirse confirmación');
 });
 
-document.getElementById('openCodeBtn').addEventListener('click', async () => {
-  const code = document.getElementById('shareCodeInput').value.trim().toUpperCase();
-  const opened = document.getElementById('openedNote');
-  if (!code) return;
+document.getElementById('deleteAccountBtn').addEventListener('click', async () => {
+  if (!currentSupabaseUser) return;
+  if (!confirm('¿Eliminar permanentemente tu cuenta? Esta acción no se puede deshacer.')) return;
 
-  const { data, error } = await supabase
-    .from('workspace_codes')
-    .select('workspace_id')
-    .eq('code', code)
-    .maybeSingle();
-
+  const { error } = await supabase.functions.invoke('delete-account');
   if (error) {
     console.error(error);
-    opened.innerHTML = `<p style="color:#b33a35">${escapeHTML(error.message)}</p>`;
-    return;
-  }
-  if (!data) {
-    opened.innerHTML = '<p style="color:#b33a35">Código no encontrado.</p>';
+    toast(error.message || 'No se pudo eliminar la cuenta');
     return;
   }
 
-  const { error: memberError } = await supabase
-    .from('workspace_members')
-    .insert({ workspace_id: data.workspace_id, user_id: currentSupabaseUser.id, role: 'editor' });
-
-  if (memberError && memberError.code !== '23505') {
-    console.error(memberError);
-    opened.innerHTML = `<p style="color:#b33a35">${escapeHTML(memberError.message)}</p>`;
-    return;
-  }
-
-  activeWorkspaceId = data.workspace_id;
-  await refreshNotes();
-  opened.innerHTML = '<p>Cuaderno compartido abierto.</p>';
+  await supabase.auth.signOut();
+  toast('Cuenta eliminada');
+  location.reload();
 });
-
-const originalShowView = showView;
-showView = name => {
-  originalShowView(name);
-  if (name === 'shared') loadSharedCode();
-};
 
 supabase.auth.onAuthStateChange((_event, session) => {
   if (session?.user) showApp(session.user);
