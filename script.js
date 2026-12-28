@@ -103,6 +103,14 @@ async function loadWorkspaceNotes() {
     (profiles || []).map(profile => [profile.id, profile])
   );
 
+  const metadataName = currentSupabaseUser?.user_metadata?.display_name?.trim();
+  if (metadataName && profilesById[currentSupabaseUser.id]) {
+    profilesById[currentSupabaseUser.id] = {
+      ...profilesById[currentSupabaseUser.id],
+      display_name: metadataName
+    };
+  }
+
   return notes.map(note => ({
     ...note,
     creator: profilesById[note.created_by] || null,
@@ -165,6 +173,17 @@ async function showApp(user) {
   currentSupabaseUser = user;
   try {
     currentProfile = await getProfile(user.id);
+    const metadataName = user.user_metadata?.display_name?.trim();
+    if (metadataName && (!currentProfile?.display_name || currentProfile.display_name === 'Usuario')) {
+      const { error: profileUpdateError } = await supabase
+        .from('profiles')
+        .update({ display_name: metadataName })
+        .eq('id', user.id);
+
+      if (!profileUpdateError) {
+        currentProfile = { id: user.id, display_name: metadataName };
+      }
+    }
     activeWorkspaceId = await ensureWorkspace(user.id);
   } catch (error) {
     console.error(error);
