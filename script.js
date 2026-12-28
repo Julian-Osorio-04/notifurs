@@ -15,6 +15,7 @@ let activeWorkspaceName = '';
 let currentSupabaseUser = null;
 let currentProfile = null;
 let workspaceNotes = [];
+let pendingRegistrationCode = '';
 
 function escapeHTML(value = '') {
   return String(value).replace(/[&<>"']/g, c => ({
@@ -240,6 +241,43 @@ async function showApp(user) {
       }
     }
     activeWorkspaceId = await ensureWorkspace(user.id);
+
+    const friendCode = (pendingRegistrationCode ||
+      user.user_metadata?.display_name || '').trim().toUpperCase();
+    if (friendCode && friendCode.length >= 3 && friendCode.length <= 32) {
+      const { data: workspaceId, error: joinError } = await supabase.rpc(
+        'join_workspace_by_code',
+        { p_code: friendCode }
+      );
+
+      if (!joinError && workspaceId) {
+        if (workspaceId === activeWorkspaceId) {
+          setSelectedWorkspace(workspaceId);
+        } else {
+          const { data: membership } = await supabase
+            .from('workspace_members')
+            .select('workspace_id')
+            .eq('workspace_id', workspaceId)
+            .eq('user_id', user.id)
+            .maybeSingle();
+          if (membership) {
+            activeWorkspaceId = workspaceId;
+            setSelectedWorkspace(workspaceId);
+          }
+        }
+      } else if (!workspaceId) {
+        const { error: codeError } = await supabase
+          .from('workspace_codes')
+          .upsert({
+            workspace_id: activeWorkspaceId,
+            code: friendCode,
+            updated_by: user.id
+          });
+
+        if (codeError) throw codeError;
+      }
+    }
+    pendingRegistrationCode = '';
   } catch (error) {
     console.error(error);
     document.getElementById('authError').textContent =
@@ -280,6 +318,11 @@ document.getElementById('authForm').onsubmit = async e => {
       error.textContent = 'Escribe el nombre que aparecerá en tus notas.';
       return;
     }
+    if (name.length < 3 || name.length > 32 || /[\u0000-\u001f\u007f]/.test(name)) {
+      error.textContent = 'El nombre debe tener 3–32 caracteres y no controles.';
+      return;
+    }
+    pendingRegistrationCode = name;
     const { data, error: signUpError } = await supabase.auth.signUp({
       email,
       password,
@@ -447,70 +490,57 @@ function randomWorkspaceCode() {
 
 async function loadWorkspaceCode() {
   if (!activeWorkspaceId || !currentSupabaseUser) return;
-  const input = document.getElementById('shareCodeInput');
   const output = document.getElementById('openedNote');
+  const name = (currentProfile?.display_name || '').trim();
 
-  const { data, error } = await supabase
-    .from('workspace_codes')
-    .select('code')
-    .eq('workspace_id', activeWorkspaceId)
-    .maybeSingle();
-
-  if (error) {
-    output.innerHTML = `<p style="color:#b33a35">${escapeHTML(error.message)}</p>`;
+  if (name.length < 3) {
+    output.innerHTML = '<p>Configura tu nombre de perfil para crear tu código.</p>';
     return;
   }
 
-  if (data?.code) {
-    input.value = data.code;
-  } else {
-    const code = randomWorkspaceCode();
-    const { error: insertError } = await supabase
-      .from('workspace_codes')
-      .insert({
-        workspace_id: activeWorkspaceId,
-        code,
-        updated_by: currentSupabaseUser.id
-      });
-    if (insertError) {
-      output.innerHTML = `<p style="color:#b33a35">${escapeHTML(insertError.message)}</p>`;
-      return;
-    }
-    input.value = code;
-  }
+  const { data: workspaces, error: workspaceError } = await supabase
+    .from('workspaces')
+    .select('id')
+    .eq('created_by', currentSupabaseUser.id)
+    .order('created_at', { ascending: true })
+    .limit(1);
 
-  output.innerHTML =
-    `<div class="code-box"><div class="code">${escapeHTML(input.value)}</div>
-     <div class="timer">Código permanente del cuaderno</div></div>`;
-}
-
-document.getElementById('saveCodeBtn').addEventListener('click', async () => {
-  if (!activeWorkspaceId || !currentSupabaseUser) return;
-  const code = document.getElementById('shareCodeInput').value.trim().toUpperCase();
-  if (!/^[A-Z0-9-]{6,32}$/.test(code)) {
-    toast('Usa 6–32 letras, números o guiones');
+  if (workspaceError) {
+    output.innerHTML = `<p style="color:#b33a35">${escapeHTML(workspaceError.message)}</p>`;
     return;
   }
-  const { error } = await supabase
+
+  const primaryWorkspaceId = workspaces?.[0]?.id;
+  if (!primaryWorkspaceId) {
+    output.innerHTML = '<p>No se encontró tu espacio principal.</p>';
+    return;
+  }
+
+  const code = name.toUpperCase();
+  const { error: codeError } = await supabase
     .from('workspace_codes')
     .upsert({
-      workspace_id: activeWorkspaceId,
+      workspace_id: primaryWorkspaceId,
       code,
       updated_by: currentSupabaseUser.id
     });
-  if (error) {
-    toast(error.message);
+
+  if (codeError) {
+    output.innerHTML = `<p style="color:#b33a35">${escapeHTML(codeError.message)}</p>`;
     return;
   }
-  document.getElementById('openedNote').innerHTML =
+
+  output.innerHTML =
     `<div class="code-box"><div class="code">${escapeHTML(code)}</div>
-     <div class="timer">Código permanente actualizado</div></div>`;
-  toast('Código actualizado');
-});
+     <div class="timer">Tu nombre/código para compartir</div></div>`;
+}
 
 document.getElementById('openCodeBtn').addEventListener('click', async () => {
   const code = document.getElementById('shareCodeInput').value.trim().toUpperCase();
-  if (!code) return;
+  if (code.length < 3 || code.length > 32) {
+    toast('Escribe un nombre/código de 3–32 caracteres');
+    return;
+  }
 
   const { data: workspaceId, error } = await supabase.rpc(
     'join_workspace_by_code',
