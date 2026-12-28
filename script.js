@@ -1,6 +1,6 @@
 const supabase = window.supabase.createClient(
-  'TU_PROJECT_URL',
-  'TU_ANON_PUBLIC_KEY'
+  'https://nhexywstgnfpzkwsoals.supabase.co',
+  'sb_publishable_iQa_YEDVwFqMleC5hzr9DQ_jBW5e5v9'
 );
 
 async function loadWorkspaceNotes(workspaceId) {
