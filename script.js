@@ -434,28 +434,26 @@ document.getElementById('saveCodeBtn').addEventListener('click', async () => {
 document.getElementById('openCodeBtn').addEventListener('click', async () => {
   const code = document.getElementById('shareCodeInput').value.trim().toUpperCase();
   if (!code) return;
-  const { data, error } = await supabase
-    .from('workspace_codes')
-    .select('workspace_id')
-    .eq('code', code)
-    .maybeSingle();
+
+  const { data: workspaceId, error } = await supabase.rpc(
+    'join_workspace_by_code',
+    { p_code: code }
+  );
+
   if (error) {
-    toast(error.message);
+    console.error(error);
+    document.getElementById('openedNote').innerHTML =
+      `<p style="color:#b33a35">${escapeHTML(error.message)}</p>`;
     return;
   }
-  if (!data) {
+
+  if (!workspaceId) {
     document.getElementById('openedNote').innerHTML =
       '<p style="color:#b33a35">Código no encontrado.</p>';
     return;
   }
-  const { error: memberError } = await supabase
-    .from('workspace_members')
-    .insert({ workspace_id: data.workspace_id, user_id: currentSupabaseUser.id, role: 'editor' });
-  if (memberError && memberError.code !== '23505') {
-    toast(memberError.message);
-    return;
-  }
-  activeWorkspaceId = data.workspace_id;
+
+  activeWorkspaceId = workspaceId;
   await refreshNotes();
   document.getElementById('openedNote').innerHTML =
     '<p>Cuaderno compartido abierto.</p>';
