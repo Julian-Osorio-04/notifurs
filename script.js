@@ -359,6 +359,114 @@ document.getElementById('deleteAccountBtn').addEventListener('click', async () =
   location.reload();
 });
 
+function randomWorkspaceCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let value = '';
+  const bytes = new Uint32Array(6);
+  crypto.getRandomValues(bytes);
+  for (const byte of bytes) value += alphabet[byte % alphabet.length];
+  return `FURRY-${value}`;
+}
+
+async function loadWorkspaceCode() {
+  if (!activeWorkspaceId || !currentSupabaseUser) return;
+  const input = document.getElementById('shareCodeInput');
+  const output = document.getElementById('openedNote');
+
+  const { data, error } = await supabase
+    .from('workspace_codes')
+    .select('code')
+    .eq('workspace_id', activeWorkspaceId)
+    .maybeSingle();
+
+  if (error) {
+    output.innerHTML = `<p style="color:#b33a35">${escapeHTML(error.message)}</p>`;
+    return;
+  }
+
+  if (data?.code) {
+    input.value = data.code;
+  } else {
+    const code = randomWorkspaceCode();
+    const { error: insertError } = await supabase
+      .from('workspace_codes')
+      .insert({
+        workspace_id: activeWorkspaceId,
+        code,
+        updated_by: currentSupabaseUser.id
+      });
+    if (insertError) {
+      output.innerHTML = `<p style="color:#b33a35">${escapeHTML(insertError.message)}</p>`;
+      return;
+    }
+    input.value = code;
+  }
+
+  output.innerHTML =
+    `<div class="code-box"><div class="code">${escapeHTML(input.value)}</div>
+     <div class="timer">Código permanente del cuaderno</div></div>`;
+}
+
+document.getElementById('saveCodeBtn').addEventListener('click', async () => {
+  if (!activeWorkspaceId || !currentSupabaseUser) return;
+  const code = document.getElementById('shareCodeInput').value.trim().toUpperCase();
+  if (!/^[A-Z0-9-]{6,32}$/.test(code)) {
+    toast('Usa 6–32 letras, números o guiones');
+    return;
+  }
+  const { error } = await supabase
+    .from('workspace_codes')
+    .upsert({
+      workspace_id: activeWorkspaceId,
+      code,
+      updated_by: currentSupabaseUser.id
+    });
+  if (error) {
+    toast(error.message);
+    return;
+  }
+  document.getElementById('openedNote').innerHTML =
+    `<div class="code-box"><div class="code">${escapeHTML(code)}</div>
+     <div class="timer">Código permanente actualizado</div></div>`;
+  toast('Código actualizado');
+});
+
+document.getElementById('openCodeBtn').addEventListener('click', async () => {
+  const code = document.getElementById('shareCodeInput').value.trim().toUpperCase();
+  if (!code) return;
+  const { data, error } = await supabase
+    .from('workspace_codes')
+    .select('workspace_id')
+    .eq('code', code)
+    .maybeSingle();
+  if (error) {
+    toast(error.message);
+    return;
+  }
+  if (!data) {
+    document.getElementById('openedNote').innerHTML =
+      '<p style="color:#b33a35">Código no encontrado.</p>';
+    return;
+  }
+  const { error: memberError } = await supabase
+    .from('workspace_members')
+    .insert({ workspace_id: data.workspace_id, user_id: currentSupabaseUser.id, role: 'editor' });
+  if (memberError && memberError.code !== '23505') {
+    toast(memberError.message);
+    return;
+  }
+  activeWorkspaceId = data.workspace_id;
+  await refreshNotes();
+  document.getElementById('openedNote').innerHTML =
+    '<p>Cuaderno compartido abierto.</p>';
+});
+
+const originalShowView = showView;
+showView = name => {
+  originalShowView(name);
+  if (name === 'shared') loadWorkspaceCode();
+};
+
 supabase.auth.onAuthStateChange((_event, session) => {
   if (session?.user) showApp(session.user);
   else showAuth();
