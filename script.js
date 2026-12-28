@@ -351,12 +351,38 @@ document.getElementById('authForm').onsubmit = async e => {
     }
     await showApp(data.session.user);
   } else {
-    const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-    if (signInError) {
-      error.textContent = signInError.message;
+    const { data: loginResult, error: invokeError } =
+      await supabase.functions.invoke('login-with-lockout', {
+        body: { email, password }
+      });
+
+    if (invokeError) {
+      error.textContent = invokeError.message;
       return;
     }
-    await showApp(data.user);
+
+    if (loginResult?.error) {
+      error.textContent = loginResult.error;
+      return;
+    }
+
+    const session = loginResult?.session;
+    if (!session?.access_token || !session?.refresh_token) {
+      error.textContent = 'No se pudo iniciar la sesión';
+      return;
+    }
+
+    const { data: sessionResult, error: sessionError } =
+      await supabase.auth.setSession({
+        access_token: session.access_token,
+        refresh_token: session.refresh_token
+      });
+
+    if (sessionError) {
+      error.textContent = sessionError.message;
+      return;
+    }
+    await showApp(sessionResult.user);
   }
 };
 
