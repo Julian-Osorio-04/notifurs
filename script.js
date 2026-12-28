@@ -50,14 +50,33 @@ async function getProfile(userId) {
 }
 
 async function ensureWorkspace(userId) {
+  const url = new URL(location.href);
+  const requestedWorkspaceId = url.searchParams.get('workspace');
+
+  if (requestedWorkspaceId) {
+    const { data: selectedMembership, error: selectedError } = await supabase
+      .from('workspace_members')
+      .select('workspace_id')
+      .eq('user_id', userId)
+      .eq('workspace_id', requestedWorkspaceId)
+      .maybeSingle();
+
+    if (selectedError) throw selectedError;
+    if (selectedMembership) return selectedMembership.workspace_id;
+  }
+
   const { data: memberships, error: membershipError } = await supabase
     .from('workspace_members')
     .select('workspace_id')
     .eq('user_id', userId)
+    .order('joined_at', { ascending: false })
     .limit(1);
 
   if (membershipError) throw membershipError;
-  if (memberships?.length) return memberships[0].workspace_id;
+  if (memberships?.length) {
+    setSelectedWorkspace(memberships[0].workspace_id);
+    return memberships[0].workspace_id;
+  }
 
   const { data: workspace, error: workspaceError } = await supabase
     .from('workspaces')
@@ -72,7 +91,14 @@ async function ensureWorkspace(userId) {
     .insert({ workspace_id: workspace.id, user_id: userId, role: 'owner' });
 
   if (memberError) throw memberError;
+  setSelectedWorkspace(workspace.id);
   return workspace.id;
+}
+
+function setSelectedWorkspace(workspaceId) {
+  const url = new URL(location.href);
+  url.searchParams.set('workspace', workspaceId);
+  history.replaceState({}, '', url);
 }
 
 async function loadWorkspaceNotes() {
@@ -253,6 +279,9 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   await supabase.auth.signOut();
   currentSupabaseUser = null;
   activeWorkspaceId = null;
+  const url = new URL(location.href);
+  url.searchParams.delete('workspace');
+  history.replaceState({}, '', url);
   showAuth();
 });
 
@@ -473,6 +502,7 @@ document.getElementById('openCodeBtn').addEventListener('click', async () => {
   }
 
   activeWorkspaceId = workspaceId;
+  setSelectedWorkspace(workspaceId);
   await refreshNotes();
   document.getElementById('openedNote').innerHTML =
     '<p>Cuaderno compartido abierto.</p>';
