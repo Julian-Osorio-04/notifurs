@@ -216,6 +216,14 @@ async function refreshNotes() {
   }
 }
 
+document.getElementById('refreshNotesBtn').addEventListener('click', async () => {
+  const button = document.getElementById('refreshNotesBtn');
+  button.disabled = true;
+  await refreshNotes();
+  button.disabled = false;
+  toast('Notas actualizadas');
+});
+
 async function showApp(user) {
   currentSupabaseUser = user;
   try {

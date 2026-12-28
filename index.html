@@ -38,11 +38,17 @@
     <header class="topbar">
       <div class="mini-logo">●</div>
       <div class="wordmark">Notimax</div>
+      <div class="developer-credit">Desarrollado por Luto Sumiz</div>
       <div class="top-actions">
         <div class="user-chip" id="userChip"></div>
         <button class="ghost" id="logoutBtn">Salir</button>
       </div>
     </header>
+    <nav class="mobile-nav" aria-label="Navegación móvil">
+      <button class="nav-btn active" data-view="notes" type="button">Notas</button>
+      <button class="nav-btn" data-view="shared" type="button">Códigos</button>
+      <button class="nav-btn" data-view="profile" type="button">Perfil</button>
+    </nav>
     <div class="layout">
       <aside>
         <div class="side-title">Espacio</div>
@@ -57,6 +63,7 @@
             <div>
               <h2 id="instanceTitle">Cuaderno compartido</h2>
               <button class="ghost" id="leaveInstanceBtn" type="button">Salir de instancia</button>
+              <button class="ghost" id="refreshNotesBtn" type="button">Actualizar notas</button>
             </div>
             <p id="noteCount"></p>
           </div>
