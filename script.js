@@ -148,9 +148,9 @@ async function loadWorkspaceNotes() {
 
 async function loadActiveWorkspaceInfo() {
   if (!activeWorkspaceId) return;
-  const { data, error } = await supabase
+  const { data: workspace, error } = await supabase
     .from('workspaces')
-    .select('id,name')
+    .select('id,name,created_by')
     .eq('id', activeWorkspaceId)
     .maybeSingle();
 
@@ -159,7 +159,20 @@ async function loadActiveWorkspaceInfo() {
     return;
   }
 
-  activeWorkspaceName = data?.name || 'Cuaderno compartido';
+  let ownerName = '';
+  if (workspace?.created_by) {
+    const { data: ownerProfile, error: ownerError } = await supabase
+      .from('profiles')
+      .select('display_name')
+      .eq('id', workspace.created_by)
+      .maybeSingle();
+
+    if (!ownerError) {
+      ownerName = ownerProfile?.display_name?.trim() || '';
+    }
+  }
+
+  activeWorkspaceName = ownerName || workspace?.name || 'Cuaderno compartido';
   document.getElementById('instanceTitle').textContent =
     `Instancia de ${activeWorkspaceName}`;
   document.getElementById('leaveInstanceBtn').classList.remove('hidden');
