@@ -79,16 +79,35 @@ async function loadWorkspaceNotes() {
   if (!activeWorkspaceId) return [];
   const { data, error } = await supabase
     .from('notes')
-    .select(`
-      *,
-      creator:profiles!notes_created_by_fkey(display_name),
-      editor:profiles!notes_last_edited_by_fkey(display_name)
-    `)
+    .select('*')
     .eq('workspace_id', activeWorkspaceId)
     .order('updated_at', { ascending: false });
 
   if (error) throw error;
-  return data || [];
+
+  const notes = data || [];
+  const userIds = [...new Set(notes.flatMap(note =>
+    [note.created_by, note.last_edited_by].filter(Boolean)
+  ))];
+
+  if (!userIds.length) return notes;
+
+  const { data: profiles, error: profilesError } = await supabase
+    .from('profiles')
+    .select('id, display_name')
+    .in('id', userIds);
+
+  if (profilesError) throw profilesError;
+
+  const profilesById = Object.fromEntries(
+    (profiles || []).map(profile => [profile.id, profile])
+  );
+
+  return notes.map(note => ({
+    ...note,
+    creator: profilesById[note.created_by] || null,
+    editor: profilesById[note.last_edited_by] || null
+  }));
 }
 
 function showView(name) {
