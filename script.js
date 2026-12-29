@@ -58,51 +58,66 @@ async function getProfile(userId) {
   return data;
 }
 
-// Selecciona un workspace existente o crea uno nuevo para el usuario.
+// Selecciona un workspace solicitado o vuelve al espacio propio por defecto.
 async function ensureWorkspace(userId) {
-  const url = new URL(location.href);
-  const requestedWorkspaceId = url.searchParams.get('workspace');
+  const requestedWorkspaceId = new URL(location.href).searchParams.get('workspace');
 
   if (requestedWorkspaceId) {
-    const { data: selectedMembership, error: selectedError } = await supabase
+    const { data: selectedMembership, error } = await supabase
       .from('workspace_members')
       .select('workspace_id')
       .eq('user_id', userId)
       .eq('workspace_id', requestedWorkspaceId)
       .maybeSingle();
 
-    if (selectedError) throw selectedError;
+    if (error) throw error;
     if (selectedMembership) return selectedMembership.workspace_id;
   }
 
-  const { data: memberships, error: membershipError } = await supabase
-    .from('workspace_members')
-    .select('workspace_id')
-    .eq('user_id', userId)
-    .order('joined_at', { ascending: false })
-    .limit(1);
+  return ensurePersonalWorkspace(userId);
+}
 
-  if (membershipError) throw membershipError;
-  if (memberships?.length) {
-    setSelectedWorkspace(memberships[0].workspace_id);
-    return memberships[0].workspace_id;
-  }
-
-  const { data: workspace, error: workspaceError } = await supabase
+// Busca o crea el espacio del usuario y asegura que conserve acceso a él.
+async function ensurePersonalWorkspace(userId) {
+  const { data: workspaces, error: workspaceError } = await supabase
     .from('workspaces')
-    .insert({ name: 'Pack compartido', created_by: userId })
     .select('id')
-    .single();
+    .eq('created_by', userId)
+    .order('created_at', { ascending: true })
+    .limit(1);
 
   if (workspaceError) throw workspaceError;
 
-  const { error: memberError } = await supabase
-    .from('workspace_members')
-    .insert({ workspace_id: workspace.id, user_id: userId, role: 'owner' });
+  let workspaceId = workspaces?.[0]?.id;
+  if (!workspaceId) {
+    const { data: workspace, error } = await supabase
+      .from('workspaces')
+      .insert({ name: 'Pack compartido', created_by: userId })
+      .select('id')
+      .single();
 
-  if (memberError) throw memberError;
-  setSelectedWorkspace(workspace.id);
-  return workspace.id;
+    if (error) throw error;
+    workspaceId = workspace.id;
+  }
+
+  const { data: membership, error: membershipError } = await supabase
+    .from('workspace_members')
+    .select('workspace_id')
+    .eq('workspace_id', workspaceId)
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (membershipError) throw membershipError;
+  if (!membership) {
+    const { error } = await supabase
+      .from('workspace_members')
+      .insert({ workspace_id: workspaceId, user_id: userId, role: 'owner' });
+
+    if (error) throw error;
+  }
+
+  setSelectedWorkspace(workspaceId);
+  return workspaceId;
 }
 
 // Guarda el workspace seleccionado en la URL para conservarlo al recargar.
@@ -615,7 +630,139 @@ async function loadWorkspaceCode() {
      <div class="timer">Tu nombre/código para compartir</div></div>`;
 }
 
-// Busca un workspace por código y lo abre si existe.
+// Gestiona la lista privada de espacios compartidos.
+async function saveWorkspaceBookmark(workspaceId) {
+  const { error } = await supabase
+    .from('workspace_bookmarks')
+    .upsert(
+      { user_id: currentSupabaseUser.id, workspace_id: workspaceId },
+      { onConflict: 'user_id,workspace_id' }
+    );
+  if (error) throw error;
+}
+
+// Muestra únicamente los espacios guardados y accesibles para el usuario actual.
+async function loadSavedWorkspaces() {
+  const output = document.getElementById('savedWorkspaces');
+  if (!currentSupabaseUser) return;
+  output.innerHTML = '<p>Cargando espacios guardados...</p>';
+
+  try {
+    const { data: bookmarks, error: bookmarkError } = await supabase
+      .from('workspace_bookmarks')
+      .select('workspace_id, created_at')
+      .eq('user_id', currentSupabaseUser.id)
+      .order('created_at', { ascending: false });
+    if (bookmarkError) throw bookmarkError;
+
+    const { data: memberships, error: membershipError } = await supabase
+      .from('workspace_members')
+      .select('workspace_id')
+      .eq('user_id', currentSupabaseUser.id);
+    if (membershipError) throw membershipError;
+
+    const memberWorkspaceIds = new Set((memberships || []).map(item => item.workspace_id));
+    const savedBookmarks = (bookmarks || []).filter(item =>
+      memberWorkspaceIds.has(item.workspace_id)
+    );
+
+    if (!savedBookmarks.length) {
+      output.innerHTML = '<p>Aún no has guardado espacios. Agrega uno con el nombre o código de tu amigo.</p>';
+      return;
+    }
+
+    const { data: workspaces, error: workspaceError } = await supabase
+      .from('workspaces')
+      .select('id, name, created_by')
+      .in('id', savedBookmarks.map(item => item.workspace_id));
+    if (workspaceError) throw workspaceError;
+
+    const ownerIds = [...new Set((workspaces || []).map(item => item.created_by).filter(Boolean))];
+    let profiles = [];
+    if (ownerIds.length) {
+      const { data, error: profileError } = await supabase
+        .from('profiles')
+        .select('id, display_name')
+        .in('id', ownerIds);
+      if (profileError) throw profileError;
+      profiles = data || [];
+    }
+
+    const profilesById = Object.fromEntries(profiles.map(profile => [profile.id, profile]));
+    const workspacesById = Object.fromEntries((workspaces || []).map(workspace => [
+      workspace.id,
+      workspace
+    ]));
+    const visibleBookmarks = savedBookmarks.filter(item => workspacesById[item.workspace_id]);
+
+    if (!visibleBookmarks.length) {
+      output.innerHTML = '<p>No se encontraron los espacios guardados.</p>';
+      return;
+    }
+
+    output.innerHTML = `<div class="saved-workspace-list">${visibleBookmarks.map(item => {
+      const workspace = workspacesById[item.workspace_id];
+      const ownerName = profilesById[workspace.created_by]?.display_name?.trim();
+      const label = ownerName || workspace.name || 'Espacio compartido';
+      return `<article class="saved-workspace">
+        <strong>${escapeHTML(label)}</strong>
+        <div class="saved-workspace-actions">
+          <button class="link-btn" type="button" data-open-workspace="${escapeHTML(workspace.id)}">Abrir</button>
+          <button class="link-btn" type="button" data-remove-workspace="${escapeHTML(workspace.id)}">Quitar</button>
+        </div>
+      </article>`;
+    }).join('')}</div>`;
+  } catch (error) {
+    console.error(error);
+    output.innerHTML = `<p class="error-message">${escapeHTML(error.message || 'No se pudieron cargar los espacios guardados.')}</p>`;
+  }
+}
+
+// Abre un espacio guardado o lo quita de la lista privada.
+document.getElementById('savedWorkspaces').addEventListener('click', async event => {
+  const openButton = event.target.closest('[data-open-workspace]');
+  const removeButton = event.target.closest('[data-remove-workspace]');
+
+  if (openButton) {
+    const workspaceId = openButton.dataset.openWorkspace;
+    const { data: membership, error } = await supabase
+      .from('workspace_members')
+      .select('workspace_id')
+      .eq('workspace_id', workspaceId)
+      .eq('user_id', currentSupabaseUser.id)
+      .maybeSingle();
+    if (error) {
+      toast(error.message);
+      return;
+    }
+    if (!membership) {
+      toast('Ya no tienes acceso a este espacio. Vuelve a agregarlo con su código.');
+      await loadSavedWorkspaces();
+      return;
+    }
+    activeWorkspaceId = workspaceId;
+    setSelectedWorkspace(workspaceId);
+    await refreshNotes();
+    showView('notes');
+    return;
+  }
+
+  if (removeButton) {
+    const { error } = await supabase
+      .from('workspace_bookmarks')
+      .delete()
+      .eq('workspace_id', removeButton.dataset.removeWorkspace)
+      .eq('user_id', currentSupabaseUser.id);
+    if (error) {
+      toast(error.message);
+      return;
+    }
+    await loadSavedWorkspaces();
+    toast('Espacio quitado de tus guardados');
+  }
+});
+
+// Busca un espacio por código y lo agrega a los guardados.
 document.getElementById('openCodeBtn').addEventListener('click', async () => {
   const code = document.getElementById('shareCodeInput').value.trim().toUpperCase();
   if (code.length < 3 || code.length > 32) {
@@ -643,12 +790,21 @@ document.getElementById('openCodeBtn').addEventListener('click', async () => {
 
   activeWorkspaceId = workspaceId;
   setSelectedWorkspace(workspaceId);
+  try {
+    await saveWorkspaceBookmark(workspaceId);
+  } catch (bookmarkError) {
+    console.error(bookmarkError);
+    document.getElementById('openedNote').innerHTML =
+      `<p class="error-message">${escapeHTML(bookmarkError.message || 'No se pudo guardar el espacio.')}</p>`;
+    return;
+  }
   await refreshNotes();
+  await loadSavedWorkspaces();
   document.getElementById('openedNote').innerHTML =
-    '<p>Cuaderno compartido abierto.</p>';
+    '<p>Espacio agregado a tus guardados.</p>';
 });
 
-// Retira al usuario del workspace activo y selecciona otro disponible.
+// Retira al usuario del workspace activo y vuelve a su espacio personal.
 document.getElementById('leaveInstanceBtn').addEventListener('click', async () => {
   if (!activeWorkspaceId || !currentSupabaseUser) return;
   if (!confirm(`¿Salir de la instancia "${activeWorkspaceName}"?`)) return;
@@ -671,7 +827,7 @@ document.getElementById('leaveInstanceBtn').addEventListener('click', async () =
   activeWorkspaceName = '';
 
   try {
-    activeWorkspaceId = await ensureWorkspace(currentSupabaseUser.id);
+    activeWorkspaceId = await ensurePersonalWorkspace(currentSupabaseUser.id);
   } catch (ensureError) {
     toast(ensureError.message || 'No se pudo cambiar de instancia');
     return;
@@ -688,7 +844,10 @@ document.getElementById('leaveInstanceBtn').addEventListener('click', async () =
 const originalShowView = showView;
 showView = name => {
   originalShowView(name);
-  if (name === 'shared') loadWorkspaceCode();
+  if (name === 'shared') {
+    loadWorkspaceCode();
+    loadSavedWorkspaces();
+  }
 };
 
 // Responde a cambios de sesión y mantiene sincronizadas las vistas de acceso y aplicación.

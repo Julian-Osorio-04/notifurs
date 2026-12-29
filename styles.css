@@ -90,6 +90,13 @@ main { padding: 34px clamp(22px, 5vw, 72px); }
 /* Paneles reutilizados por editor, códigos y perfil. */
 .panel { background: #fff; border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 24px; max-width: 680px; }
 .panel h3 { font-family: Georgia, serif; font-size: 28px; margin: 0 0 18px; }
+#sharedView .panel + .panel { margin-top: 20px; }
+.saved-workspace-list { display: grid; gap: 10px; }
+.saved-workspace { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.saved-workspace strong { overflow-wrap: anywhere; }
+.saved-workspace-actions { display: flex; gap: 10px; flex-shrink: 0; }
+.saved-workspace-actions .link-btn { padding: 6px; }
+.error-message { color: #b33a35; }
 textarea { min-height: 150px; resize: vertical; }
 .row { display: flex; gap: 10px; }
 .code-box { background: #f5f3ff; border-radius: 14px; padding: 18px; text-align: center; margin: 16px 0; }
